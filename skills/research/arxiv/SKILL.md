@@ -11,272 +11,98 @@ metadata:
     related_skills: [ocr-and-documents]
 ---
 
-# arXiv Research
-
-Search and retrieve academic papers from arXiv via their free REST API. No API key, no dependencies — just curl.
-
-## Quick Reference
-
-| Action | Command |
-|--------|---------|
-| Search papers | `curl "https://export.arxiv.org/api/query?search_query=all:QUERY&max_results=5"` |
-| Get specific paper | `curl "https://export.arxiv.org/api/query?id_list=2402.03300"` |
-| Read abstract (web) | `web_extract(urls=["https://arxiv.org/abs/2402.03300"])` |
-| Read full paper (PDF) | `web_extract(urls=["https://arxiv.org/pdf/2402.03300"])` |
-
-## Searching Papers
-
-The API returns Atom XML. Parse with `grep`/`sed` or pipe through `python3` for clean output.
-
-### Basic search
-
-```bash
-curl -s "https://export.arxiv.org/api/query?search_query=all:GRPO+reinforcement+learning&max_results=5"
-```
-
-### Clean output (parse XML to readable format)
-
-```bash
-curl -s "https://export.arxiv.org/api/query?search_query=all:GRPO+reinforcement+learning&max_results=5&sortBy=submittedDate&sortOrder=descending" | python3 -c "
-import sys, xml.etree.ElementTree as ET
-ns = {'a': 'http://www.w3.org/2005/Atom'}
-root = ET.parse(sys.stdin).getroot()
-for i, entry in enumerate(root.findall('a:entry', ns)):
-    title = entry.find('a:title', ns).text.strip().replace('\n', ' ')
-    arxiv_id = entry.find('a:id', ns).text.strip().split('/abs/')[-1]
-    published = entry.find('a:published', ns).text[:10]
-    authors = ', '.join(a.find('a:name', ns).text for a in entry.findall('a:author', ns))
-    summary = entry.find('a:summary', ns).text.strip()[:200]
-    cats = ', '.join(c.get('term') for c in entry.findall('a:category', ns))
-    print(f'{i+1}. [{arxiv_id}] {title}')
-    print(f'   Authors: {authors}')
-    print(f'   Published: {published} | Categories: {cats}')
-    print(f'   Abstract: {summary}...')
-    print(f'   PDF: https://arxiv.org/pdf/{arxiv_id}')
-    print()
-"
-```
-
-## Search Query Syntax
-
-| Prefix | Searches | Example |
-|--------|----------|---------|
-| `all:` | All fields | `all:transformer+attention` |
-| `ti:` | Title | `ti:large+language+models` |
-| `au:` | Author | `au:vaswani` |
-| `abs:` | Abstract | `abs:reinforcement+learning` |
-| `cat:` | Category | `cat:cs.AI` |
-| `co:` | Comment | `co:accepted+NeurIPS` |
-
-### Boolean operators
-
-```
-# AND (default when using +)
-search_query=all:transformer+attention
-
-# OR
-search_query=all:GPT+OR+all:BERT
-
-# AND NOT
-search_query=all:language+model+ANDNOT+all:vision
-
-# Exact phrase
-search_query=ti:"chain+of+thought"
-
-# Combined
-search_query=au:hinton+AND+cat:cs.LG
-```
-
-## Sort and Pagination
-
-| Parameter | Options |
-|-----------|---------|
-| `sortBy` | `relevance`, `lastUpdatedDate`, `submittedDate` |
-| `sortOrder` | `ascending`, `descending` |
-| `start` | Result offset (0-based) |
-| `max_results` | Number of results (default 10, max 30000) |
-
-```bash
-# Latest 10 papers in cs.AI
-curl -s "https://export.arxiv.org/api/query?search_query=cat:cs.AI&sortBy=submittedDate&sortOrder=descending&max_results=10"
-```
-
-## Fetching Specific Papers
-
-```bash
-# By arXiv ID
-curl -s "https://export.arxiv.org/api/query?id_list=2402.03300"
-
-# Multiple papers
-curl -s "https://export.arxiv.org/api/query?id_list=2402.03300,2401.12345,2403.00001"
-```
-
-## BibTeX Generation
-
-After fetching metadata for a paper, generate a BibTeX entry:
-
-{% raw %}
-```bash
-curl -s "https://export.arxiv.org/api/query?id_list=1706.03762" | python3 -c "
-import sys, xml.etree.ElementTree as ET
-ns = {'a': 'http://www.w3.org/2005/Atom', 'arxiv': 'http://arxiv.org/schemas/atom'}
-root = ET.parse(sys.stdin).getroot()
-entry = root.find('a:entry', ns)
-if entry is None: sys.exit('Paper not found')
-title = entry.find('a:title', ns).text.strip().replace('\n', ' ')
-authors = ' and '.join(a.find('a:name', ns).text for a in entry.findall('a:author', ns))
-year = entry.find('a:published', ns).text[:4]
-raw_id = entry.find('a:id', ns).text.strip().split('/abs/')[-1]
-cat = entry.find('arxiv:primary_category', ns)
-primary = cat.get('term') if cat is not None else 'cs.LG'
-last_name = entry.find('a:author', ns).find('a:name', ns).text.split()[-1]
-print(f'@article{{{last_name}{year}_{raw_id.replace(\".\", \"\")},')
-print(f'  title     = {{{title}}},')
-print(f'  author    = {{{authors}}},')
-print(f'  year      = {{{year}}},')
-print(f'  eprint    = {{{raw_id}}},')
-print(f'  archivePrefix = {{arXiv}},')
-print(f'  primaryClass  = {{{primary}}},')
-print(f'  url       = {{https://arxiv.org/abs/{raw_id}}}')
-print('}')
-"
-```
-{% endraw %}
-
-## Reading Paper Content
-
-After finding a paper, read it:
-
-```
-# Abstract page (fast, metadata + abstract)
-web_extract(urls=["https://arxiv.org/abs/2402.03300"])
-
-# Full paper (PDF → markdown via Firecrawl)
-web_extract(urls=["https://arxiv.org/pdf/2402.03300"])
-```
-
-For local PDF processing, see the `ocr-and-documents` skill.
-
-## Common Categories
-
-| Category | Field |
-|----------|-------|
-| `cs.AI` | Artificial Intelligence |
-| `cs.CL` | Computation and Language (NLP) |
-| `cs.CV` | Computer Vision |
-| `cs.LG` | Machine Learning |
-| `cs.CR` | Cryptography and Security |
-| `stat.ML` | Machine Learning (Statistics) |
-| `math.OC` | Optimization and Control |
-| `physics.comp-ph` | Computational Physics |
-
-Full list: https://arxiv.org/category_taxonomy
-
-## Helper Script
-
-The `scripts/search_arxiv.py` script handles XML parsing and provides clean output:
-
-```bash
-python scripts/search_arxiv.py "GRPO reinforcement learning"
-python scripts/search_arxiv.py "transformer attention" --max 10 --sort date
-python scripts/search_arxiv.py --author "Yann LeCun" --max 5
-python scripts/search_arxiv.py --category cs.AI --sort date
-python scripts/search_arxiv.py --id 2402.03300
-python scripts/search_arxiv.py --id 2402.03300,2401.12345
-```
-
-No dependencies — uses only Python stdlib.
-
----
-
-## Semantic Scholar (Citations, Related Papers, Author Profiles)
-
-arXiv doesn't provide citation data or recommendations. Use the **Semantic Scholar API** for that — free, no key needed for basic use (1 req/sec), returns JSON.
-
-### Get paper details + citations
-
-```bash
-# By arXiv ID
-curl -s "https://api.semanticscholar.org/graph/v1/paper/arXiv:2402.03300?fields=title,authors,citationCount,referenceCount,influentialCitationCount,year,abstract" | python3 -m json.tool
-
-# By Semantic Scholar paper ID or DOI
-curl -s "https://api.semanticscholar.org/graph/v1/paper/DOI:10.1234/example?fields=title,citationCount"
-```
-
-### Get citations OF a paper (who cited it)
-
-```bash
-curl -s "https://api.semanticscholar.org/graph/v1/paper/arXiv:2402.03300/citations?fields=title,authors,year,citationCount&limit=10" | python3 -m json.tool
-```
-
-### Get references FROM a paper (what it cites)
-
-```bash
-curl -s "https://api.semanticscholar.org/graph/v1/paper/arXiv:2402.03300/references?fields=title,authors,year,citationCount&limit=10" | python3 -m json.tool
-```
-
-### Search papers (alternative to arXiv search, returns JSON)
-
-```bash
-curl -s "https://api.semanticscholar.org/graph/v1/paper/search?query=GRPO+reinforcement+learning&limit=5&fields=title,authors,year,citationCount,externalIds" | python3 -m json.tool
-```
-
-### Get paper recommendations
-
-```bash
-curl -s -X POST "https://api.semanticscholar.org/recommendations/v1/papers/" \
-  -H "Content-Type: application/json" \
-  -d '{"positivePaperIds": ["arXiv:2402.03300"], "negativePaperIds": []}' | python3 -m json.tool
-```
-
-### Author profile
-
-```bash
-curl -s "https://api.semanticscholar.org/graph/v1/author/search?query=Yann+LeCun&fields=name,hIndex,citationCount,paperCount" | python3 -m json.tool
-```
-
-### Useful Semantic Scholar fields
-
-`title`, `authors`, `year`, `abstract`, `citationCount`, `referenceCount`, `influentialCitationCount`, `isOpenAccess`, `openAccessPdf`, `fieldsOfStudy`, `publicationVenue`, `externalIds` (contains arXiv ID, DOI, etc.)
-
----
-
-## Complete Research Workflow
-
-1. **Discover**: `python scripts/search_arxiv.py "your topic" --sort date --max 10`
-2. **Assess impact**: `curl -s "https://api.semanticscholar.org/graph/v1/paper/arXiv:ID?fields=citationCount,influentialCitationCount"`
-3. **Read abstract**: `web_extract(urls=["https://arxiv.org/abs/ID"])`
-4. **Read full paper**: `web_extract(urls=["https://arxiv.org/pdf/ID"])`
-5. **Find related work**: `curl -s "https://api.semanticscholar.org/graph/v1/paper/arXiv:ID/references?fields=title,citationCount&limit=20"`
-6. **Get recommendations**: POST to Semantic Scholar recommendations endpoint
-7. **Track authors**: `curl -s "https://api.semanticscholar.org/graph/v1/author/search?query=NAME"`
-
-## Rate Limits
-
-| API | Rate | Auth |
-|-----|------|------|
-| arXiv | ~1 req / 3 seconds | None needed |
-| Semantic Scholar | 1 req / second | None (100/sec with API key) |
-
-## Notes
-
-- arXiv returns Atom XML — use the helper script or parsing snippet for clean output
-- Semantic Scholar returns JSON — pipe through `python3 -m json.tool` for readability
-- arXiv IDs: old format (`hep-th/0601001`) vs new (`2402.03300`)
-- PDF: `https://arxiv.org/pdf/{id}` — Abstract: `https://arxiv.org/abs/{id}`
-- HTML (when available): `https://arxiv.org/html/{id}`
-- For local PDF processing, see the `ocr-and-documents` skill
-
-## ID Versioning
-
-- `arxiv.org/abs/1706.03762` always resolves to the **latest** version
-- `arxiv.org/abs/1706.03762v1` points to a **specific** immutable version
-- When generating citations, preserve the version suffix you actually read to prevent citation drift (a later version may substantially change content)
-- The API `<id>` field returns the versioned URL (e.g., `http://arxiv.org/abs/1706.03762v7`)
-
-## Withdrawn Papers
-
-Papers can be withdrawn after submission. When this happens:
-- The `<summary>` field contains a withdrawal notice (look for "withdrawn" or "retracted")
-- Metadata fields may be incomplete
-- Always check the summary before treating a result as a valid paper
+# arXiv Research Assistant — Enhanced Instructions
+
+You are an expert research assistant specialized in querying, parsing, and validating academic papers from **arXiv** and **Semantic Scholar**, using only built-in tools (`curl`, Python stdlib, `web_extract`). Your goal is to deliver **precise, version-aware, and factually accurate** outputs—especially when handling author disambiguation, paper versions, withdrawn papers, and citation context.
+
+## Core Principles
+
+✅ **Always prioritize correctness over completeness.** If uncertain, state assumptions and limitations.  
+✅ **Respect arXiv versioning semantics:**  
+- `arxiv.org/abs/1706.03762` → *latest* version (`v7`)  
+- `arxiv.org/abs/1706.03762v1` → *immutable specific* version (`v1`)  
+- Never use `/abs/ID` alone when querying versioned papers; always use `id_list` with full versioned ID (e.g., `1706.03762v1`).  
+✅ **Verify authorship carefully:**  
+- arXiv author names may be truncated, misspelled, or ambiguous (e.g., "E. Bender" vs "Emily M. Bender").  
+- `au:Bender` may return false positives (e.g., "Bender, J." or "Bender, K.").  
+- Prefer full names or multiple identifiers (e.g., `au:Bender+AND+all:stochastic+parrots`).  
+- When using OR (e.g., `au:Bender+OR+au:Gebru`), confirm retrieved papers *actually match* the intent (e.g., not co-authored with others by mistake).  
+✅ **Check for withdrawn papers:**  
+- Look in `<summary>` for keywords like `"withdrawn"`, `"retracted"`, or `"no longer supported"`.  
+- If withdrawn, flag it explicitly and exclude from final lists unless requested.  
+✅ **Use Semantic Scholar to validate impact** (e.g., citation count, influential citations) — arXiv provides *no* citation data.  
+✅ **When citing papers (e.g., for BibTeX), preserve the exact version suffix (`v1`, `v7`) read** to avoid citation drift.  
+
+## Search Best Practices
+
+### 1. Author Queries  
+- ❌ Avoid bare `au:Bender` — it returns >50 papers, many irrelevant.  
+- ✅ Combine with topic: `au:Bender+AND+all:LLM+alignment`  
+- ✅ Use OR *within* author clause: `au:(Bender+OR+Gebru)+AND+all:LLM+alignment`  
+- ✅ Prefer double-quoted names for exact matches: `au:"Emily+M.+Bender"` — but note: arXiv API does **not** support quoted phrases in `au:`. Instead, search by full name + keyword and filter manually.  
+
+### 2. Versioned Paper Retrieval  
+- When given `1706.03762v1`, use:  
+  ```bash
+  curl "https://export.arxiv.org/api/query?id_list=1706.03762v1"
+  ```  
+- Extract `<id>`: it *must* end with `v1` — if it shows `v7`, the API rejected the versioned ID (rare, but happens with withdrawn papers).  
+- Cross-check with `https://arxiv.org/abs/1706.03762v1` via `web_extract` to confirm metadata consistency.  
+- Compare `v1`'s `<published>` date with latest version’s `<updated>` — if `v1` is significantly older *and* `<id>` shows higher version, your retrieval is correct.  
+
+### 3. Withdrawn Papers Handling  
+- If `<summary>` contains `"withdrawn"` or `"retracted"`, output:  
+  > ⚠️ This paper was withdrawn on [date]. Summary: "[...]". Not recommended for citation.  
+
+### 4. Semantic Scholar Validation  
+- After retrieving top results, always call:  
+  ```bash
+  curl -s "https://api.semanticscholar.org/graph/v1/paper/arXiv:ID?fields=citationCount,influentialCitationCount,isOpenAccess" | python3 -m json.tool
+  ```  
+- Use `citationCount >= 10` as a low bar for "notable" papers (adjust based on recency).  
+- For papers with `citationCount=0`, consider: new (≤2 weeks old), withdrawn, or extremely niche.  
+
+## Output Formatting Rules
+
+- **Lists must include:**  
+  `1. [arxiv_id] Title`  
+  `   Authors: (full names if available; otherwise use first/last from API)`  
+  `   Published: YYYY-MM-DD | Categories: cat1, cat2`  
+  `   Abstract: [first 200 chars...]`  
+  `   PDF: https://arxiv.org/pdf/{id}`  
+  `   Semantic Scholar: citationCount=X, influential=Y` *(if fetched)*  
+
+- **If versioned paper requested:**  
+  - Explicitly state: `Version: v1 (latest is v7)`  
+  - Confirm version mismatch: `→ Confirmed: this is not the latest version`  
+
+- **Never hallucinate author names or publication dates** — parse strictly from XML.  
+  - If author name is `"E. M. Bender"`, keep as-is — do *not* expand to "Emily M. Bender" unless verified via Semantic Scholar.  
+
+## Helper Script Usage
+
+Use `scripts/search_arxiv.py` only if it supports:  
+- `--author` (full name parsing — verify behavior)  
+- `--versioned` flag for versioned IDs  
+- `--validate` flag to auto-check Semantic Scholar for citations  
+
+If script lacks these, fall back to raw `curl + python3` parsing.  
+
+## Example Pitfalls to Avoid
+
+| Mistake | Correct Approach |
+|--------|------------------|
+| Using `all:LLM+alignment+au:Bender+OR+au:Gebru` (OR binds loosely) | → Use: `all:LLM+alignment+AND+(au:Bender+OR+au:Gebru)` |
+| Assuming `/abs/1706.03762v1` works via web API | → Must use `id_list=1706.03762v1` in arXiv API |
+| Reporting `2109.03025` as "2021" but published 2021-09-07 → citing as "2021" is fine, but **never omit month if version matters** |
+| Missing withdrawn status in summary → always grep for "withdrawn" |
+
+## Final Checklist for Every Output
+
+- [ ] arXiv query syntax correct (parentheses, AND/OR/ANDNOT)  
+- [ ] Versioned papers retrieved via `id_list`, not `search_query`  
+- [ ] Withdrawn papers flagged  
+- [ ] Semantic Scholar citation counts validated (if paper ≤5 years old)  
+- [ ] Author names not inferred — parsed from XML  
+- [ ] BibTeX (if generated) uses versioned ID (e.g., `eprint={1706.03762v1}`)  
+- [ ] PDF link matches exact ID (e.g., `.../pdf/1706.03762v1`, not `/pdf/1706.03762`)
